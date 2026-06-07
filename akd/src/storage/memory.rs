@@ -65,15 +65,15 @@ impl AsyncInMemoryDatabase {
     ) -> Result<DbRecord, StorageError> {
         let bin_id = St::get_full_binary_key_id(id);
         // value states live in a separate map
-        if St::data_type() == StorageType::ValueState {
-            if let Ok(ValueStateKey(username, epoch)) = ValueState::key_from_full_binary(&bin_id) {
-                if let Some(state) = self.user_info.get(&username) {
-                    if let Some(found) = state.get(&epoch) {
-                        return Ok(DbRecord::ValueState(found.clone()));
-                    }
-                }
-                return Err(StorageError::NotFound(format!("ValueState {id:?}")));
+        if St::data_type() == StorageType::ValueState
+            && let Ok(ValueStateKey(username, epoch)) = ValueState::key_from_full_binary(&bin_id)
+        {
+            if let Some(state) = self.user_info.get(&username)
+                && let Some(found) = state.get(&epoch)
+            {
+                return Ok(DbRecord::ValueState(found.clone()));
             }
+            return Err(StorageError::NotFound(format!("ValueState {id:?}")));
         }
         match self.db.get(&bin_id) {
             Some(result) => Ok(result.clone()),
@@ -112,20 +112,20 @@ impl Database for AsyncInMemoryDatabase {
                     }
                 }
             } else {
-                if self.remove_child_nodes_on_insertion {
-                    if let DbRecord::TreeNode(node) = record.clone() {
-                        if let Some(left_child) = node.latest_node.left_child {
-                            self.db
-                                .remove(&TreeNodeWithPreviousValue::get_full_binary_key_id(
-                                    &NodeKey(left_child),
-                                ));
-                        }
-                        if let Some(right_child) = node.latest_node.right_child {
-                            self.db
-                                .remove(&TreeNodeWithPreviousValue::get_full_binary_key_id(
-                                    &NodeKey(right_child),
-                                ));
-                        }
+                if self.remove_child_nodes_on_insertion
+                    && let DbRecord::TreeNode(node) = record.clone()
+                {
+                    if let Some(left_child) = node.latest_node.left_child {
+                        self.db
+                            .remove(&TreeNodeWithPreviousValue::get_full_binary_key_id(
+                                &NodeKey(left_child),
+                            ));
+                    }
+                    if let Some(right_child) = node.latest_node.right_child {
+                        self.db
+                            .remove(&TreeNodeWithPreviousValue::get_full_binary_key_id(
+                                &NodeKey(right_child),
+                            ));
                     }
                 }
                 self.db.insert(record.get_full_binary_id(), record);

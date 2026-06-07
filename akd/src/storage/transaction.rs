@@ -175,15 +175,15 @@ impl Transaction {
         }
 
         for pair in self.mods.iter() {
-            if let DbRecord::ValueState(value_state) = pair.value() {
-                if set.contains(&value_state.username) {
-                    if results.contains_key(&value_state.username) {
-                        if let Some(item) = results.get_mut(&value_state.username) {
-                            item.push(value_state.clone())
-                        }
-                    } else {
-                        results.insert(value_state.username.clone(), vec![value_state.clone()]);
+            if let DbRecord::ValueState(value_state) = pair.value()
+                && set.contains(&value_state.username)
+            {
+                if results.contains_key(&value_state.username) {
+                    if let Some(item) = results.get_mut(&value_state.username) {
+                        item.push(value_state.clone())
                     }
+                } else {
+                    results.insert(value_state.username.clone(), vec![value_state.clone()]);
                 }
             }
         }

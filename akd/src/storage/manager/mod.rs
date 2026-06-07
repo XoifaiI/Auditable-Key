@@ -319,16 +319,16 @@ impl<Db: Database> StorageManager<Db> {
     /// if active.
     pub async fn get_from_cache_only<St: Storable>(&self, id: &St::StorageKey) -> Option<DbRecord> {
         // in a transaction the object may be newer in the log than in storage
-        if self.is_transaction_active() {
-            if let Some(result) = self.transaction.get::<St>(id) {
-                return Some(result);
-            }
+        if self.is_transaction_active()
+            && let Some(result) = self.transaction.get::<St>(id)
+        {
+            return Some(result);
         }
 
-        if let Some(cache) = &self.cache {
-            if let Some(result) = cache.hit_test::<St>(id).await {
-                return Some(result);
-            }
+        if let Some(cache) = &self.cache
+            && let Some(result) = cache.hit_test::<St>(id).await
+        {
+            return Some(result);
         }
 
         None
@@ -377,12 +377,12 @@ impl<Db: Database> StorageManager<Db> {
                 }
             }
 
-            if let Some(cache) = &self.cache {
-                if let Some(result) = cache.hit_test::<St>(id).await {
-                    records.push(result);
-                    key_set.remove(id);
-                    continue;
-                }
+            if let Some(cache) = &self.cache
+                && let Some(result) = cache.hit_test::<St>(id).await
+            {
+                records.push(result);
+                key_set.remove(id);
+                continue;
             }
         }
 
@@ -455,20 +455,20 @@ impl<Db: Database> StorageManager<Db> {
         self.increment_metric(METRIC_GET_USER_STATE);
 
         // in a transaction, override the db value with any newer transaction-log value
-        if self.is_transaction_active() {
-            if let Some(transaction_value) = self.transaction.get_user_state(username, flag) {
-                if let Some(db_value) = &maybe_db_state {
-                    if let Some(record) = Self::compare_db_and_transaction_records(
-                        db_value.epoch,
-                        transaction_value,
-                        flag,
-                    ) {
-                        return Ok(record);
-                    }
-                } else {
-                    // no db record, but there is a transaction record so use that
-                    return Ok(transaction_value);
+        if self.is_transaction_active()
+            && let Some(transaction_value) = self.transaction.get_user_state(username, flag)
+        {
+            if let Some(db_value) = &maybe_db_state {
+                if let Some(record) = Self::compare_db_and_transaction_records(
+                    db_value.epoch,
+                    transaction_value,
+                    flag,
+                ) {
+                    return Ok(record);
                 }
+            } else {
+                // no db record, but there is a transaction record so use that
+                return Ok(transaction_value);
             }
         }
 

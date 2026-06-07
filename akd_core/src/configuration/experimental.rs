@@ -30,9 +30,14 @@ impl<L: DomainLabel> ExperimentalConfiguration<L> {
 
 impl<L: DomainLabel> Configuration for ExperimentalConfiguration<L> {
     fn hash(item: &[u8]) -> crate::hash::Digest {
-        // Hash(domain label || item) for domain separation
+        // Hash(len(domain) || domain || item) for unambiguous domain separation.
+        // Length prefixing the domain label means no two distinct (domain, item)
+        // pairs can ever produce the same input bytes, so a domain label that is
+        // a prefix of another can't be made to collide with crafted items.
+        let domain = L::domain_label();
         let mut hasher = blake3::Hasher::new();
-        hasher.update(L::domain_label());
+        hasher.update(&(domain.len() as u64).to_be_bytes());
+        hasher.update(domain);
         hasher.update(item);
         hasher.finalize().into()
     }
@@ -61,22 +66,31 @@ impl<L: DomainLabel> Configuration for ExperimentalConfiguration<L> {
         AzksValueWithEpoch(Self::hash(&data))
     }
 
-    // nonce = H(commitment key || label)
+    // nonce = H(commitment key || label || version || i2osp_array(value))
     fn get_commitment_nonce(
         commitment_key: &[u8],
         label: &NodeLabel,
-        _version: u64,
-        _value: &AkdValue,
+        version: u64,
+        value: &AkdValue,
     ) -> Digest {
-        Self::hash(&[commitment_key, &label.to_bytes()].concat())
+        Self::hash(
+            &[
+                commitment_key,
+                &label.to_bytes(),
+                &version.to_be_bytes(),
+                &i2osp_array(value),
+            ]
+            .concat(),
+        )
     }
 
-    // nonce = H(commitment key || label)
+    // nonce = H(commitment key || label || version || i2osp_array(value))
     // commitment = H(i2osp_array(value), i2osp_array(nonce))
     //
-    // The nonce yields a hiding and binding commitment. It is derived from the
-    // label, version, and value (binding to value is somewhat optional). The
-    // commitment must be a hash function (random oracle) output.
+    // The nonce yields a hiding and binding commitment. Binding the version and
+    // value into the nonce (rather than just the label) gives every version of a
+    // label a distinct nonce. The commitment must be a hash function (random
+    // oracle) output.
     fn compute_fresh_azks_value(
         commitment_key: &[u8],
         label: &NodeLabel,

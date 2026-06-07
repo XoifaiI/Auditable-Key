@@ -407,3 +407,42 @@ fn test_types_are_send_and_sync() {
     #[cfg(feature = "experimental")]
     assert_send_sync::<crate::ExperimentalConfiguration<crate::configuration::ExampleLabel>>();
 }
+
+// Throughput of the raw VRF. Run with:
+//   cargo test -p akd_core --release --features vrf,experimental,public_tests \
+//       ecvrf::tests::bench_vrf_throughput -- --ignored --nocapture
+#[test]
+#[ignore = "benchmark; run with --release --ignored --nocapture"]
+fn bench_vrf_throughput() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    let sk = from_string!(VRFPrivateKey, TESTVECTORS[0].SK);
+    let pk = VRFPublicKey::from(&sk);
+    let alpha = [0x5au8; 32];
+    let n = 20_000u32;
+
+    let start = Instant::now();
+    for _ in 0..n {
+        black_box(sk.prove(black_box(&alpha)));
+    }
+    let prove = start.elapsed();
+
+    let proof = sk.prove(&alpha);
+    let start = Instant::now();
+    for _ in 0..n {
+        black_box(pk.verify(black_box(&proof), black_box(&alpha)).unwrap());
+    }
+    let verify = start.elapsed();
+
+    println!(
+        "VRF prove : {:>9.0} op/s  ({:>6.2} us/op)",
+        n as f64 / prove.as_secs_f64(),
+        prove.as_secs_f64() * 1e6 / n as f64
+    );
+    println!(
+        "VRF verify: {:>9.0} op/s  ({:>6.2} us/op)",
+        n as f64 / verify.as_secs_f64(),
+        verify.as_secs_f64() * 1e6 / n as f64
+    );
+}

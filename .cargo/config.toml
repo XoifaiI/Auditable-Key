@@ -1,0 +1,12 @@
+# Build with the host CPU's full instruction set enabled. This lets the crypto
+# dependencies select their SIMD backends (for example curve25519-dalek's AVX2
+# field arithmetic and the SHA-2 / BLAKE3 vector paths), which speeds up the VRF
+# and hashing hot paths.
+#
+# Caveat: target-cpu=native bakes the build machine's CPU features into the
+# binary, so the result must run on a CPU with at least those features. If you
+# build on one machine and run on another (or distribute binaries), remove this
+# or replace it with a portable baseline such as
+#   rustflags = ["-C", "target-feature=+avx2,+fma"]
+[build]
+rustflags = ["-C", "target-cpu=native"]

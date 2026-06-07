@@ -888,7 +888,9 @@ where
 
     // We simply hash the VRF private key to derive the commitment key
     async fn derive_commitment_key(&self) -> Result<Digest, AkdError> {
-        let raw_key = self.vrf.retrieve().await?;
+        // Wrap the retrieved VRF private key bytes so they are wiped from memory
+        // when this function returns, rather than left in a dropped Vec.
+        let raw_key = zeroize::Zeroizing::new(self.vrf.retrieve().await?);
         let commitment_key = TC::hash(&raw_key);
         Ok(commitment_key)
     }

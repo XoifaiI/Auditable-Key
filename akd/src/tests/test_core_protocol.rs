@@ -880,3 +880,207 @@ async fn test_tombstoned_key_history<TC: Configuration>() -> Result<(), AkdError
 
     Ok(())
 }
+
+// Protocol throughput. Run with:
+//   cargo test -p akd --release tests::test_core_protocol::bench_protocol_throughput \
+//       -- --ignored --nocapture
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "benchmark; run with --release --ignored --nocapture"]
+async fn bench_protocol_throughput() {
+    use std::hint::black_box;
+    use std::time::Instant;
+
+    type Config = crate::ExperimentalConfiguration<crate::ExampleLabel>;
+
+    let db = AsyncInMemoryDatabase::new();
+    let storage = StorageManager::new_no_cache(db);
+    let akd = Directory::<Config, _, _>::new(
+        storage,
+        HardCodedAkdVRF {},
+        AzksParallelismConfig::default(),
+    )
+    .await
+    .unwrap();
+
+    // Publish throughput: one large batch of distinct labels.
+    let n = 50_000usize;
+    let entries: Vec<_> = (0..n)
+        .map(|i| {
+            (
+                AkdLabel::from(format!("user{i}").as_str()),
+                AkdValue::from("v1"),
+            )
+        })
+        .collect();
+    let start = Instant::now();
+    akd.publish(entries).await.unwrap();
+    let publish = start.elapsed();
+
+    // Lookup proof generation throughput.
+    let m = 5_000usize;
+    let start = Instant::now();
+    for i in 0..m {
+        black_box(
+            akd.lookup(AkdLabel::from(format!("user{i}").as_str()))
+                .await
+                .unwrap(),
+        );
+    }
+    let lookup = start.elapsed();
+
+    // Lookup verification throughput.
+    let (proof, root) = akd.lookup(AkdLabel::from("user0")).await.unwrap();
+    let vrf_pk = akd.get_public_key().await.unwrap();
+    let v = 10_000usize;
+    let start = Instant::now();
+    for _ in 0..v {
+        black_box(
+            lookup_verify::<Config>(
+                vrf_pk.as_bytes(),
+                root.hash(),
+                root.epoch(),
+                AkdLabel::from("user0"),
+                proof.clone(),
+            )
+            .unwrap(),
+        );
+    }
+    let verify = start.elapsed();
+
+    println!(
+        "publish        : {:>9.0} entries/s  ({} entries in {:.2}s)",
+        n as f64 / publish.as_secs_f64(),
+        n,
+        publish.as_secs_f64()
+    );
+    println!(
+        "lookup genproof: {:>9.0} op/s       ({:.3} ms/op)",
+        m as f64 / lookup.as_secs_f64(),
+        lookup.as_secs_f64() * 1e3 / m as f64
+    );
+    println!(
+        "lookup verify  : {:>9.0} op/s       ({:.2} us/op)",
+        v as f64 / verify.as_secs_f64(),
+        verify.as_secs_f64() * 1e6 / v as f64
+    );
+}
+
+// Concurrent lookup serving throughput across all cores. Run with:
+//   cargo test -p akd --release tests::test_core_protocol::bench_concurrent_lookups \
+//       -- --ignored --nocapture
+#[test]
+#[ignore = "benchmark; run with --release --ignored --nocapture"]
+fn bench_concurrent_lookups() {
+    use std::sync::Arc;
+    use std::time::Instant;
+
+    type Config = crate::ExperimentalConfiguration<crate::ExampleLabel>;
+
+    let cores = std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(4);
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(cores)
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async move {
+        let db = AsyncInMemoryDatabase::new();
+        // Cache on, as a real serving deployment would run.
+        let storage = StorageManager::new(db, None, None, None);
+        let akd = Arc::new(
+            Directory::<Config, _, _>::new(
+                storage,
+                HardCodedAkdVRF {},
+                AzksParallelismConfig::default(),
+            )
+            .await
+            .unwrap(),
+        );
+
+        let n = 50_000usize;
+        let entries: Vec<_> = (0..n)
+            .map(|i| {
+                (
+                    AkdLabel::from(format!("user{i}").as_str()),
+                    AkdValue::from("v1"),
+                )
+            })
+            .collect();
+        akd.publish(entries).await.unwrap();
+
+        // Warm the cache, then time concurrent lookups across all cores.
+        let per_task = 3_000usize;
+        let start = Instant::now();
+        let mut handles = Vec::new();
+        for t in 0..cores {
+            let akd = akd.clone();
+            handles.push(tokio::spawn(async move {
+                for j in 0..per_task {
+                    let i = (t * per_task + j) % n;
+                    akd.lookup(AkdLabel::from(format!("user{i}").as_str()))
+                        .await
+                        .unwrap();
+                }
+            }));
+        }
+        for h in handles {
+            h.await.unwrap();
+        }
+        let dur = start.elapsed();
+        let total = (cores * per_task) as f64;
+        println!(
+            "concurrent lookups: {} cores -> {:.0} lookups/s total ({:.0}/s per core)",
+            cores,
+            total / dur.as_secs_f64(),
+            total / dur.as_secs_f64() / cores as f64
+        );
+    });
+}
+
+// Batched lookup throughput (preload amortized across the batch). Run with:
+//   cargo test -p akd --release tests::test_core_protocol::bench_batch_lookup \
+//       -- --ignored --nocapture
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "benchmark; run with --release --ignored --nocapture"]
+async fn bench_batch_lookup() {
+    use std::time::Instant;
+
+    type Config = crate::ExperimentalConfiguration<crate::ExampleLabel>;
+
+    let db = AsyncInMemoryDatabase::new();
+    let storage = StorageManager::new_no_cache(db);
+    let akd = Directory::<Config, _, _>::new(
+        storage,
+        HardCodedAkdVRF {},
+        AzksParallelismConfig::default(),
+    )
+    .await
+    .unwrap();
+
+    let n = 50_000usize;
+    let entries: Vec<_> = (0..n)
+        .map(|i| {
+            (
+                AkdLabel::from(format!("user{i}").as_str()),
+                AkdValue::from("v1"),
+            )
+        })
+        .collect();
+    akd.publish(entries).await.unwrap();
+
+    let batch: Vec<_> = (0..2_000usize)
+        .map(|i| AkdLabel::from(format!("user{i}").as_str()))
+        .collect();
+    let start = Instant::now();
+    let (proofs, _root) = akd.batch_lookup(&batch).await.unwrap();
+    let dur = start.elapsed();
+    println!(
+        "batch_lookup: {} proofs in {:.3}s = {:.0} proofs/s ({:.3} ms/proof)",
+        proofs.len(),
+        dur.as_secs_f64(),
+        proofs.len() as f64 / dur.as_secs_f64(),
+        dur.as_secs_f64() * 1e3 / proofs.len() as f64
+    );
+}
