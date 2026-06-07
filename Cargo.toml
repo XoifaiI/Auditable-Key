@@ -1,0 +1,4 @@
+[workspace]
+
+members = ["akd", "akd_core"]
+resolver = "3"

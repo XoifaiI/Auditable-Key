@@ -1,0 +1,12 @@
+# Cargo build output
+/target
+
+# rustfmt backup files
+**/*.rs.bk
+
+# Backtrace / debugger artifacts
+*.pdb
+
+# OS / editor cruft
+.DS_Store
+*~

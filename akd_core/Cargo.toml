@@ -1,0 +1,63 @@
+[package]
+name = "akd_core"
+version = "0.12.0"
+authors = ["akd contributors"]
+description = "Core utilities for the akd crate"
+license = "MIT OR Apache-2.0"
+edition = "2024"
+keywords = ["key-transparency", "akd"]
+repository = "https://github.com/facebook/akd"
+rust-version = "1.85"
+# Uncomment for automated building of the protobuf Rust sources. Necessary if the .proto specs change
+build = "src/build.rs"
+
+[build-dependencies]
+protobuf-codegen = "3"
+protobuf-parse = "3"
+
+[features]
+# Disable all STD for the crate
+nostd = []
+# Supported configurations
+experimental = ["dep:blake3"]
+# Include the VRF verification logic
+vrf = ["ed25519-dalek", "curve25519-dalek"]
+serde_serialization = ["dep:serde", "dep:serde_bytes", "ed25519-dalek/serde"]
+# Parallelize VRF calculations during publish
+parallel_vrf = ["tokio"]
+
+public_tests = ["dep:paste"]
+protobuf = ["dep:protobuf"]
+
+# Default features mix
+default = ["vrf", "experimental"]
+
+[dependencies]
+## Required dependencies ##
+async-trait = "0.1"
+curve25519-dalek = { version = "4", optional = true }
+ed25519-dalek = { version = "2", features = [
+    "digest",
+    "legacy_compatibility",
+], optional = true }
+hex = "0.4"
+zeroize = "1"
+
+## Optional dependencies ##
+blake3 = { version = "1", optional = true, default-features = false }
+protobuf = { version = "3", optional = true }
+rand = { version = "0.10", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_bytes = { version = "0.11", optional = true }
+tokio = { version = "1", features = ["rt"], optional = true }
+paste = { version = "1", optional = true }
+
+[dev-dependencies]
+itertools = "0.14"
+proptest = "1"
+proptest-derive = "0.8"
+rand = "0.10"
+serde = { version = "1", features = ["derive"] }
+
+# To enable the public-tests feature in tests
+akd_core = { path = ".", features = ["public_tests"] }
