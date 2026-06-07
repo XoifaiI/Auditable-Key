@@ -3,11 +3,11 @@ name = "akd_core"
 version = "0.12.0"
 authors = ["akd contributors"]
 description = "Core utilities for the akd crate"
-license = "MIT OR Apache-2.0"
 edition = "2024"
 keywords = ["key-transparency", "akd"]
-repository = "https://github.com/facebook/akd"
-rust-version = "1.85"
+repository = "https://github.com/XoifaiI/Auditable-Key"
+readme = "../README.md"
+rust-version = "1.96"
 # Uncomment for automated building of the protobuf Rust sources. Necessary if the .proto specs change
 build = "src/build.rs"
 
