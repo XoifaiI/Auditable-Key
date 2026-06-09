@@ -26,7 +26,7 @@ pub enum VerificationError {
     #[cfg(feature = "vrf")]
     Vrf(crate::ecvrf::VrfError),
     /// Error converting protobuf types during verification
-    #[cfg(feature = "protobuf")]
+    #[cfg(all(feature = "protobuf", not(feature = "nostd")))]
     Serialization(crate::proto::ConversionError),
 }
 
@@ -41,7 +41,7 @@ impl core::fmt::Display for VerificationError {
             VerificationError::HistoryProof(err) => format!("(History proof) - {err}"),
             #[cfg(feature = "vrf")]
             VerificationError::Vrf(vrf) => vrf.to_string(),
-            #[cfg(feature = "protobuf")]
+            #[cfg(all(feature = "protobuf", not(feature = "nostd")))]
             VerificationError::Serialization(proto) => proto.to_string(),
         };
         write!(f, "Verification error {code}")
@@ -55,14 +55,14 @@ impl From<crate::ecvrf::VrfError> for VerificationError {
     }
 }
 
-#[cfg(feature = "protobuf")]
+#[cfg(all(feature = "protobuf", not(feature = "nostd")))]
 impl From<crate::proto::ConversionError> for VerificationError {
     fn from(input: crate::proto::ConversionError) -> Self {
         VerificationError::Serialization(input)
     }
 }
 
-#[cfg(feature = "protobuf")]
+#[cfg(all(feature = "protobuf", not(feature = "nostd")))]
 impl From<protobuf::Error> for VerificationError {
     fn from(input: protobuf::Error) -> Self {
         let conv: crate::proto::ConversionError = input.into();

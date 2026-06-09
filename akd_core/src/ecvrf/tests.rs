@@ -187,7 +187,14 @@ fn test_expand_secret_key() {
         let esk = VRFExpandedPrivateKey::from(&sk);
         let pk = VRFPublicKey::try_from(&sk).unwrap();
         assert_eq!(tv.PK, to_string!(pk));
-        assert_eq!(tv.x, to_string!(esk.key));
+        // tv.x is the raw clamped scalar from the RFC, which lies above the
+        // group order L. The expanded key stores the canonical (mod L)
+        // representative, which is behaviorally identical for every operation
+        // in the suite (all point multiplications target prime-order points),
+        // so compare the reduced forms.
+        let mut x_bytes = [0u8; 32];
+        x_bytes.copy_from_slice(&hex::decode(tv.x).unwrap());
+        assert_eq!(ed25519_Scalar::from_bytes_mod_order(x_bytes), esk.key);
     }
 }
 
@@ -195,7 +202,7 @@ fn test_expand_secret_key() {
 fn test_hash_to_curve() {
     for tv in TESTVECTORS.iter() {
         let pk = from_string!(VRFPublicKey, tv.PK);
-        let h_point = pk.encode_to_curve(tv.alpha);
+        let h_point = pk.encode_to_curve(tv.alpha).unwrap();
         assert_eq!(tv.H, to_string!(h_point.compress()));
     }
 }
@@ -245,7 +252,7 @@ fn test_hash_points() {
 fn test_prove() {
     for tv in TESTVECTORS.iter() {
         let sk = from_string!(VRFPrivateKey, tv.SK);
-        let pi = sk.prove(tv.alpha);
+        let pi = sk.prove(tv.alpha).unwrap();
 
         assert_eq!(tv.pi, to_string!(pi));
     }
@@ -268,14 +275,18 @@ fn test_output_from_proof() {
         assert_eq!(
             tv.beta,
             to_string!(Output::from(
-                &from_string!(VRFPrivateKey, tv.SK).prove(tv.alpha)
+                &from_string!(VRFPrivateKey, tv.SK).prove(tv.alpha).unwrap()
             ))
         );
 
         // Also check that direct evaluation matches the same output
         assert_eq!(
             tv.beta,
-            to_string!(&from_string!(VRFPrivateKey, tv.SK).evaluate(tv.alpha))
+            to_string!(
+                &from_string!(VRFPrivateKey, tv.SK)
+                    .evaluate(tv.alpha)
+                    .unwrap()
+            )
         );
     }
 }
@@ -313,7 +324,7 @@ proptest! {
         let pk_test = VRFPublicKey::try_from(sk).unwrap();
         prop_assert_eq!(pk, &pk_test);
         let (input1, input2) = (hash1.hash.as_ref(), hash2.hash.as_ref());
-        let proof1 = sk.prove(input1);
+        let proof1 = sk.prove(input1).unwrap();
         prop_assert!(pk.verify(&proof1, input1).is_ok());
         prop_assert!(pk.verify(&proof1, input2).is_err());
     }
@@ -359,7 +370,7 @@ fn test_proof_roundtrip_valid() {
     // A genuine proof must survive a to_bytes -> try_from round trip and verify.
     for tv in TESTVECTORS.iter() {
         let pk = from_string!(VRFPublicKey, tv.PK);
-        let proof = from_string!(VRFPrivateKey, tv.SK).prove(tv.alpha);
+        let proof = from_string!(VRFPrivateKey, tv.SK).prove(tv.alpha).unwrap();
         let decoded = Proof::try_from(&proof.to_bytes()[..]).unwrap();
         assert!(pk.verify(&decoded, tv.alpha).is_ok());
     }
@@ -369,7 +380,9 @@ fn test_proof_roundtrip_valid() {
 fn test_proof_rejects_noncanonical_scalar() {
     // The scalar s must be canonical (s < the group order). A reduced encoding
     // would make proofs malleable, so try_from must reject it.
-    let proof = from_string!(VRFPrivateKey, TESTVECTORS[0].SK).prove(TESTVECTORS[0].alpha);
+    let proof = from_string!(VRFPrivateKey, TESTVECTORS[0].SK)
+        .prove(TESTVECTORS[0].alpha)
+        .unwrap();
     let mut bytes = proof.to_bytes();
     // 0xFF..FF is larger than the group order, hence non-canonical.
     bytes[48..80].fill(0xFF);
@@ -380,7 +393,9 @@ fn test_proof_rejects_noncanonical_scalar() {
 fn test_proof_rejects_small_order_gamma() {
     // gamma must be a prime-order point; a small-order (here identity) gamma
     // must be rejected.
-    let proof = from_string!(VRFPrivateKey, TESTVECTORS[0].SK).prove(TESTVECTORS[0].alpha);
+    let proof = from_string!(VRFPrivateKey, TESTVECTORS[0].SK)
+        .prove(TESTVECTORS[0].alpha)
+        .unwrap();
     let mut bytes = proof.to_bytes();
     // Compressed encoding of the identity point, which is small order.
     let mut identity = [0u8; 32];
@@ -424,11 +439,11 @@ fn bench_vrf_throughput() {
 
     let start = Instant::now();
     for _ in 0..n {
-        black_box(sk.prove(black_box(&alpha)));
+        black_box(sk.prove(black_box(&alpha)).unwrap());
     }
     let prove = start.elapsed();
 
-    let proof = sk.prove(&alpha);
+    let proof = sk.prove(&alpha).unwrap();
     let start = Instant::now();
     for _ in 0..n {
         black_box(pk.verify(black_box(&proof), black_box(&alpha)).unwrap());

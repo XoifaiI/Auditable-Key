@@ -112,20 +112,20 @@ impl ZeroizeOnDrop for VRFExpandedPrivateKey {}
 
 impl VRFPrivateKey {
     /// Produces a proof for an input (using the private key)
-    pub fn prove(&self, alpha: &[u8]) -> Proof {
+    pub fn prove(&self, alpha: &[u8]) -> Result<Proof, VrfError> {
         VRFExpandedPrivateKey::from(self).prove(&VRFPublicKey::from(self), alpha)
     }
 
     /// Directly evaluate the VRF for an input, without producing a proof (using the private key)
-    pub fn evaluate(&self, alpha: &[u8]) -> Output {
+    pub fn evaluate(&self, alpha: &[u8]) -> Result<Output, VrfError> {
         VRFExpandedPrivateKey::from(self).evaluate(&VRFPublicKey::from(self), alpha)
     }
 }
 
 impl VRFExpandedPrivateKey {
     /// Produces a proof for an input (using the expanded private key)
-    pub fn prove(&self, pk: &VRFPublicKey, alpha: &[u8]) -> Proof {
-        let h_point = pk.encode_to_curve(alpha);
+    pub fn prove(&self, pk: &VRFPublicKey, alpha: &[u8]) -> Result<Proof, VrfError> {
+        let h_point = pk.encode_to_curve(alpha)?;
         let h_point_bytes = h_point.compress().to_bytes();
         let k_scalar = ed25519_Scalar::from_bytes_mod_order_wide(&nonce_generation_bytes(
             self.nonce,
@@ -142,18 +142,18 @@ impl VRFExpandedPrivateKey {
             ],
         );
 
-        Proof {
+        Ok(Proof {
             gamma,
             c: c_scalar,
             s: k_scalar + c_scalar * self.key,
-        }
+        })
     }
 
     /// Directly evaluate the VRF for an input, without producing a proof (using the expanded private key)
-    pub fn evaluate(&self, pk: &VRFPublicKey, alpha: &[u8]) -> Output {
-        let h_point = pk.encode_to_curve(alpha);
+    pub fn evaluate(&self, pk: &VRFPublicKey, alpha: &[u8]) -> Result<Output, VrfError> {
+        let h_point = pk.encode_to_curve(alpha)?;
         let gamma = h_point * self.key;
-        gamma_to_output(&gamma)
+        Ok(gamma_to_output(&gamma))
     }
 }
 
@@ -210,22 +210,10 @@ impl VRFPublicKey {
     /// as well as the [From] implementation for [VRFPrivateKey] (implicitly in the ed25519_dalek library).
     /// Therefore, we do not perform public key validation in the verification function itself.
     pub fn verify(&self, proof: &Proof, alpha: &[u8]) -> Result<(), VrfError> {
-        let h_point = self.encode_to_curve(alpha);
-        let pk_point = match CompressedEdwardsY::from_slice(self.as_bytes())
-            .map_err(|_| {
-                VrfError::Verification(
-                    "Failed to parse public key, incorrect byte string length".to_string(),
-                )
-            })?
-            .decompress()
-        {
-            Some(pt) => pt,
-            None => {
-                return Err(VrfError::Verification(
-                    "Failed to decompress public key into Edwards point".to_string(),
-                ));
-            }
-        };
+        let h_point = self.encode_to_curve(alpha)?;
+        // The wrapped VerifyingKey already holds the decompressed Edwards point
+        // (validated at construction), so no re-decompression is needed here.
+        let pk_point = self.0.to_edwards();
         let cprime = hash_points(
             self.0,
             &h_point.compress().to_bytes(),
@@ -246,11 +234,12 @@ impl VRFPublicKey {
     }
 
     /// Implements the [ECVRF_encode_to_curve_try_and_increment](https://www.ietf.org/rfc/rfc9381.html#section-5.4.1.1) algorithm
-    pub(super) fn encode_to_curve(&self, alpha: &[u8]) -> EdwardsPoint {
+    pub(super) fn encode_to_curve(&self, alpha: &[u8]) -> Result<EdwardsPoint, VrfError> {
         let mut hash_result = [0u8; 32];
         // RFC 9381 try-and-increment caps the counter at 255. A point is found
         // with overwhelming probability within the first few tries, so exhausting
-        // all 256 values is cryptographically negligible.
+        // all 256 values is cryptographically negligible; per the RFC the output
+        // is INVALID in that case, surfaced here as an error rather than a panic.
         for counter in 0u8..=u8::MAX {
             let hash = Sha512::new()
                 .chain([SUITE, ONE])
@@ -264,11 +253,14 @@ impl VRFPublicKey {
 
                 // Ensure that what we are returning is not the identity point
                 if !result.is_identity() {
-                    return result;
+                    return Ok(result);
                 }
             }
         }
-        unreachable!("encode_to_curve failed to find a valid point in 256 attempts")
+        Err(VrfError::Verification(
+            "encode_to_curve failed to find a valid point in 256 attempts (INVALID per RFC 9381)"
+                .to_string(),
+        ))
     }
 }
 
@@ -314,9 +306,14 @@ impl<'a> From<&'a VRFPrivateKey> for VRFExpandedPrivateKey {
         lower[31] &= 63;
         lower[31] |= 64;
 
+        // Reducing the clamped scalar mod L is safe here: this scalar is only
+        // ever multiplied by prime-order points (the basepoint, and TAI outputs
+        // after cofactor clearing), where x * P == (x mod L) * P, and all other
+        // scalar arithmetic (s = k + c*x) is mod L by definition. This matches
+        // what ed25519-dalek 2.x itself does for expanded secret keys, and the
+        // RFC 9381 test vectors confirm bit-identical proofs and outputs.
         VRFExpandedPrivateKey {
-            #[allow(deprecated)]  // Using the legacy from_bits() function to avoid reducing the scalar
-            key: ed25519_Scalar::from_bits(lower),
+            key: ed25519_Scalar::from_bytes_mod_order(lower),
             nonce: upper,
         }
     }

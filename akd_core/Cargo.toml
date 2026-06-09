@@ -36,10 +36,7 @@ default = ["vrf", "experimental"]
 ## Required dependencies ##
 async-trait = "0.1"
 curve25519-dalek = { version = "4", optional = true }
-ed25519-dalek = { version = "2", features = [
-    "digest",
-    "legacy_compatibility",
-], optional = true }
+ed25519-dalek = { version = "2", features = ["digest"], optional = true }
 hex = "0.4"
 zeroize = "1"
 
@@ -55,6 +52,7 @@ paste = { version = "1", optional = true }
 [dev-dependencies]
 itertools = "0.14"
 proptest = "1"
+serde_json = "1"
 proptest-derive = "0.8"
 rand = "0.10"
 serde = { version = "1", features = ["derive"] }

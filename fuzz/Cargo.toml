@@ -1,0 +1,55 @@
+[package]
+name = "akd-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+protobuf = "3"
+akd_core = { path = "../akd_core", features = ["protobuf", "vrf", "experimental"] }
+akd = { path = "../akd", features = ["public_auditing"] }
+
+# Detach from the parent workspace; fuzzing has its own profile needs.
+[workspace]
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "proto_lookup_proof"
+path = "fuzz_targets/proto_lookup_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proto_history_proof"
+path = "fuzz_targets/proto_history_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "proto_audit_proof"
+path = "fuzz_targets/proto_audit_proof.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "vrf_proof_decode"
+path = "fuzz_targets/vrf_proof_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "audit_blob_decode"
+path = "fuzz_targets/audit_blob_decode.rs"
+test = false
+doc = false
+bench = false

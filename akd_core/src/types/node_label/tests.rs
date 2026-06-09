@@ -466,3 +466,39 @@ fn test_get_prefix_ordering_with_invalid_bits() {
         PrefixOrdering::WithZero
     );
 }
+
+#[test]
+fn test_overlength_labels_never_compare_bits_equal() {
+    // Labels with label_len > 256 cannot be produced by the protobuf or serde
+    // deserializers, but can be constructed directly. Out-of-range bit reads
+    // must never count as matching bits.
+    let a = NodeLabel::new([0u8; 32], 300);
+    let b = NodeLabel::new([0u8; 32], 300);
+
+    // Bits 0..256 are readable and equal; bits 256..300 are unreadable on both
+    // sides and must NOT be treated as equal.
+    assert!(!a.is_prefix_of(&b));
+
+    // The longest common prefix must stop at the last readable bit rather than
+    // running through the unreadable region to length 300.
+    let lcp = a.get_longest_common_prefix::<crate::configuration::ExperimentalConfiguration<
+        crate::configuration::ExampleLabel,
+    >>(b);
+    assert_eq!(lcp.label_len, 256);
+}
+
+#[cfg(feature = "serde_serialization")]
+#[test]
+fn test_serde_rejects_overlength_label_len() {
+    // In-range round-trip
+    let label = NodeLabel::new([0u8; 32], 256);
+    let encoded = serde_json::to_string(&label).unwrap();
+    let decoded: NodeLabel = serde_json::from_str(&encoded).unwrap();
+    assert_eq!(label, decoded);
+
+    // label_len > 256 must be rejected at deserialization, mirroring the
+    // protobuf conversion layer.
+    let tampered = encoded.replace("256", "257");
+    let result: Result<NodeLabel, _> = serde_json::from_str(&tampered);
+    assert!(result.is_err(), "label_len 257 must fail to deserialize");
+}

@@ -199,9 +199,15 @@ extern crate alloc;
 #[cfg(all(feature = "protobuf", not(feature = "nostd")))]
 pub mod proto;
 
+// The VRF logic and the proof verifiers that depend on it are only available
+// with the `vrf` feature. Without it, `akd_core` provides just the hashing,
+// configuration, wire types and (optionally) their protobuf conversions, a
+// "server-side wire types only" build.
+#[cfg(feature = "vrf")]
 pub mod ecvrf;
 pub mod hash;
 pub mod utils;
+#[cfg(feature = "vrf")]
 pub mod verify;
 
 pub mod configuration;

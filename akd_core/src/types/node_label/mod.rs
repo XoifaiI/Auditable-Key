@@ -4,7 +4,9 @@
 use crate::{PrefixOrdering, SizeOf, configuration::Configuration};
 
 #[cfg(feature = "serde_serialization")]
-use crate::utils::serde_helpers::{bytes_deserialize_hex, bytes_serialize_hex};
+use crate::utils::serde_helpers::{
+    bytes_deserialize_hex, bytes_serialize_hex, label_len_deserialize,
+};
 #[cfg(feature = "nostd")]
 use alloc::format;
 #[cfg(feature = "nostd")]
@@ -32,6 +34,10 @@ pub struct NodeLabel {
     )]
     /// Stores a binary string as a 32-byte array of `u8`s
     pub label_val: [u8; 32],
+    #[cfg_attr(
+        feature = "serde_serialization",
+        serde(deserialize_with = "label_len_deserialize")
+    )]
     /// len keeps track of how long the binary string is in bits
     pub label_len: u32,
 }
@@ -88,7 +94,14 @@ impl NodeLabel {
         if self.label_len > other.label_len {
             return false;
         }
-        (0..self.label_len).all(|i| self.get_bit_at(i) == other.get_bit_at(i))
+        // Compare only successfully-read bits: an out-of-range read (possible
+        // when an untrusted label carries label_len > 256, e.g. via a serde
+        // path that lacks the protobuf layer's length validation) must never
+        // count as a match the way comparing two equal `Err` values would.
+        (0..self.label_len).all(|i| match (self.get_bit_at(i), other.get_bit_at(i)) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        })
     }
 
     /// Takes as input a pointer to the caller and another [NodeLabel],
@@ -106,10 +119,13 @@ impl NodeLabel {
         };
 
         let mut prefix_len = 0;
-        while prefix_len < shorter_len
-            && self.get_bit_at(prefix_len) == other.get_bit_at(prefix_len)
-        {
-            prefix_len += 1;
+        while prefix_len < shorter_len {
+            // Stop on any unreadable bit rather than treating two equal `Err`
+            // values as matching bits (see is_prefix_of).
+            match (self.get_bit_at(prefix_len), other.get_bit_at(prefix_len)) {
+                (Ok(a), Ok(b)) if a == b => prefix_len += 1,
+                _ => break,
+            }
         }
 
         self.get_prefix(prefix_len)
@@ -145,7 +161,13 @@ impl NodeLabel {
     /// Returns the prefix of a specified length, and the entire value if the length is >= 256
     pub fn get_prefix(&self, len: u32) -> Self {
         if len >= 256 {
-            return *self;
+            // Clamp to the 256-bit maximum so a malformed over-length label can
+            // never propagate through prefix computations. Identical behavior
+            // for all well-formed labels (label_len <= 256).
+            return Self {
+                label_val: self.label_val,
+                label_len: self.label_len.min(256),
+            };
         }
         if len == 0 {
             return Self {

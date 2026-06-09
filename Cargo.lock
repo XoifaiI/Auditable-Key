@@ -61,6 +61,7 @@ dependencies = [
  "rand 0.10.1",
  "serde",
  "serde_bytes",
+ "serde_json",
  "tokio",
  "zeroize",
 ]

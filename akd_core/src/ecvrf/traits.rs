@@ -56,13 +56,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
         let key = self.get_vrf_private_key().await?;
         let expanded_key = VRFExpandedPrivateKey::from(&key);
         let pk = VRFPublicKey::from(&key);
-        Ok(Self::get_node_label_with_expanded_key::<TC>(
-            &expanded_key,
-            &pk,
-            label,
-            freshness,
-            version,
-        ))
+        Self::get_node_label_with_expanded_key::<TC>(&expanded_key, &pk, label, freshness, version)
     }
 
     /// Returns the [NodeLabel] that corresponds to a version of the label argument utilizing the provided
@@ -76,15 +70,15 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
         label: &AkdLabel,
         freshness: VersionFreshness,
         version: u64,
-    ) -> NodeLabel {
+    ) -> Result<NodeLabel, VrfError> {
         let output = Self::get_label_with_key_helper::<TC>(
             expanded_private_key,
             pk,
             label,
             freshness,
             version,
-        );
-        NodeLabel::new(output.to_truncated_bytes(), 256)
+        )?;
+        Ok(NodeLabel::new(output.to_truncated_bytes(), 256))
     }
 
     /// Returns the tree nodelabel that corresponds to a vrf proof.
@@ -101,9 +95,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
         version: u64,
     ) -> Result<Proof, VrfError> {
         let key = self.get_vrf_private_key().await?;
-        Ok(Self::get_label_proof_with_key::<TC>(
-            &key, label, freshness, version,
-        ))
+        Self::get_label_proof_with_key::<TC>(&key, label, freshness, version)
     }
 
     /// Retrieve the proof for a specific label, with a supplied private key
@@ -112,7 +104,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
         label: &AkdLabel,
         freshness: VersionFreshness,
         version: u64,
-    ) -> Proof {
+    ) -> Result<Proof, VrfError> {
         let hashed_label = TC::get_hash_from_label_input(label, freshness, version);
         key.prove(&hashed_label)
     }
@@ -124,7 +116,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
         label: &AkdLabel,
         freshness: VersionFreshness,
         version: u64,
-    ) -> Output {
+    ) -> Result<Output, VrfError> {
         let hashed_label = TC::get_hash_from_label_input(label, freshness, version);
         expanded_private_key.evaluate(pk, &hashed_label)
     }
@@ -179,7 +171,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
                         )));
                     }
                     Ok((node_label, (label, freshness, version, value))) => {
-                        results.push(((label, freshness, version, value), node_label));
+                        results.push(((label, freshness, version, value), node_label?));
                     }
                 }
             }
@@ -195,7 +187,7 @@ pub trait VRFKeyStorage: Clone + Sync + Send {
                     label,
                     *freshness,
                     *version,
-                );
+                )?;
                 results.push((
                     (label.clone(), *freshness, *version, value.clone()),
                     node_label,

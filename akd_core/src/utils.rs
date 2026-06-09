@@ -185,6 +185,8 @@ pub fn i2osp_array(input: &[u8]) -> Vec<u8> {
 /// Serde serialization helpers
 #[cfg(feature = "serde_serialization")]
 pub mod serde_helpers {
+    #[cfg(feature = "nostd")]
+    use alloc::{format, string::String, vec::Vec};
     use hex::{FromHex, ToHex};
     use serde::Deserialize;
 
@@ -209,6 +211,24 @@ pub mod serde_helpers {
     {
         let hex_str = String::deserialize(deserializer)?;
         T::from_hex(hex_str).map_err(serde::de::Error::custom)
+    }
+
+    /// A serde deserializer for a [crate::NodeLabel] length which enforces the
+    /// 256-bit maximum, mirroring the validation the protobuf conversion layer
+    /// performs. Without this, a serde-transported proof could carry an
+    /// out-of-range label_len that the bit-indexing helpers would reject only
+    /// at read time.
+    pub fn label_len_deserialize<'de, D>(deserializer: D) -> Result<u32, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let label_len = u32::deserialize(deserializer)?;
+        if label_len > 256 {
+            return Err(serde::de::Error::custom(format!(
+                "Label length is too long, should be at most 256: {label_len}"
+            )));
+        }
+        Ok(label_len)
     }
 
     /// Serialize a digest

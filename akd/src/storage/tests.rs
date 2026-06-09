@@ -189,11 +189,11 @@ async fn test_batch_get_items<Ns: Database>(storage: &Ns) {
                 let initial_record = data
                     .iter()
                     .find(|&x| {
-                        if let DbRecord::ValueState(value_state) = &x {
-                            if let DbRecord::ValueState(retrieved_state) = &result {
-                                return value_state.username == retrieved_state.username
-                                    && value_state.epoch == retrieved_state.epoch;
-                            }
+                        if let DbRecord::ValueState(value_state) = &x
+                            && let DbRecord::ValueState(retrieved_state) = &result
+                        {
+                            return value_state.username == retrieved_state.username
+                                && value_state.epoch == retrieved_state.epoch;
                         }
                         false
                     })
